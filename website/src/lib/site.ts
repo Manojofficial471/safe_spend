@@ -1,0 +1,12 @@
+/** Everything you might want to change without touching the design. */
+export const site = {
+  name: 'KaasuWise',
+  tamil: 'காசுவைஸ்',
+  /** Shown in the footer: "Made with ♥ by …" */
+  author: 'தமிழ் Dev',
+  /** Paste the store links here once the app is live; the buttons appear by themselves. */
+  appStoreUrl: null as string | null,
+  playStoreUrl: null as string | null,
+  description:
+    'KaasuWise turns the rest of your month into one number: what is safe to spend today. Private, offline, and watched over by an owl.',
+};
