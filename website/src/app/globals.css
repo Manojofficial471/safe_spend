@@ -156,10 +156,11 @@ ul { list-style: none; padding: 0; }
 /* Menu links land with the words in the middle of the screen. */
 .scene:not(.hero, .tall) { scroll-margin-top: -25svh; }
 .scene.tall { min-height: 210vh; min-height: 210svh; align-items: flex-start; }
-/* The copy of a scene's words that the hand and phone knock about. */
+/* The copy of a scene's words that the phone kicks off the screen. */
 .scene.knocked { position: fixed; inset: 0; display: block; min-height: 0; padding: 0; pointer-events: none; }
 .scene.knocked * { pointer-events: none; transition: none; }
-.knocked x-bit { display: inline-block; }
+.knocked.on-cloud .hero-foot p { color: var(--soft); }
+.knocked x-bit { display: inline-block; white-space: nowrap; }
 .words { width: min(34rem, 44vw); }
 .words > p { margin-top: 1.25rem; max-width: 31rem; color: var(--soft); }
 .words > :is(.btn, .panel) { margin-top: 2rem; }
@@ -313,7 +314,7 @@ input[type='range']::-moz-range-thumb {
   align-items: center;
   gap: clamp(2.5rem, 7vw, 8rem);
   /* With the footer, fills the last screen. */
-  min-height: calc(100svh - 13.5rem);
+  min-height: calc(100svh - 20rem);
   padding: 7.5rem var(--pad) 3rem;
   background: var(--graphite);
 }
@@ -339,6 +340,9 @@ input[type='range']::-moz-range-thumb {
 .foot-top { padding: 1.5rem var(--pad) clamp(3.5rem, 4vw, 4.25rem); display: grid; justify-items: center; gap: 0.2rem; }
 .foot-top h2 { font-size: clamp(1.4rem, 1.1rem + 0.9vw, 2rem); }
 .foot-top p { color: var(--soft); font-size: 1rem; }
+.foot-top .chips { justify-content: center; gap: 0.95rem 0.75rem; margin: 0.9rem 0 0.7rem; }
+.foot-top .btn.quiet { background: none; border: 1.5px solid var(--graphite-line); box-shadow: none; color: var(--cloud); }
+.foot-top .btn.quiet:hover { border-color: var(--cloud); }
 .sunset { position: relative; height: clamp(6rem, 7vw, 8rem); }
 .sunset::before {
   content: '';
@@ -403,6 +407,10 @@ input[type='range']::-moz-range-thumb {
 }
 @media (max-aspect-ratio: 95/100) {
   .scene { padding-inline: var(--pad); align-items: flex-start; }
+  /* New words ride in from the side behind the phone, each a little after the one above. */
+  .scene:not(.knocked) :is(.words, .hero-foot > div) > *, .hero h1 { translate: calc(var(--off, 0) * var(--late, 1) * 100vw); }
+  .scene :is(.words, .hero-foot > div) > :nth-child(2) { --late: 1.35; }
+  .scene :is(.words, .hero-foot > div) > :nth-child(n + 3) { --late: 1.7; }
   .scene:not(.hero) { min-height: 175svh; padding-top: 0; }
   .scene:not(.hero, .tall) { scroll-margin-top: -37.5svh; }
   .scene .words { position: sticky; top: 56svh; width: 100%; }

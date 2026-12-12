@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
-import { director } from '@/lib/director';
+import { SCENE_SCREENS, director, upright } from '@/lib/director';
 import { useDemo } from '@/lib/demo';
 import { lerp, smooth, workHours } from '@/lib/money';
 import { Painter } from '@/phone/painter';
@@ -14,7 +14,7 @@ import { CoinStream } from './CoinStream';
 import { Hand } from './Hand';
 import { LiquidGold } from './LiquidGold';
 import { SaveJar } from './SaveJar';
-import { EDGE, IN, OUT, POUR, SAVE, advance, carry, cut, dive, drop, flight, owlAt, phoneTurn, placeSpinner, pull, settle, wordsAt } from './flight';
+import { EDGE, GONE, IN, OUT, POUR, SAVE, across, advance, aside, carry, cut, dive, drop, flight, owlAt, phoneTurn, placeSpinner, pull, settle, wordsAt, wordsOff } from './flight';
 import { clearWords, knockWords } from './knock';
 import { Phone } from './Phone';
 import { Owl } from './Owl';
@@ -81,6 +81,16 @@ function at(poses: Pose[], p: number, out: Pose) {
 /** 1 at scene [i], fading to 0 halfway to its neighbours. */
 const near = (i: number, p: number) => 1 - smooth(0.2, 0.55, Math.abs(p - i));
 
+/** With the hand, the coin and the stand wait for the old words to be kicked away before they cross the screen. 1 = waiting. */
+const waiting = () => (director.fx === 'hand' && !director.reduced && flight.k > 0 ? 1 - smooth(0.5, 0.8, flight.k) : 0);
+/** The scroll position the coin and the stand go by. */
+const propsAt = () => {
+  const by = (scene: number) => scene + Math.min(0.14, Math.max(-0.14, director.p - scene));
+  return swiping() ? by(flight.k < GONE ? flight.from : flight.to) : lerp(director.p, by(flight.from), waiting());
+};
+/** On an upright screen they leave and arrive along with the phone instead. */
+const swiping = () => director.fx === 'hand' && !director.reduced && flight.k > 0 && upright();
+
 /* ───────────────────────── Actors ───────────────────────── */
 
 const phoneAt = new THREE.Vector3();
@@ -109,11 +119,18 @@ function Rig() {
       pose: P(0, 0, 0, 0, 0, 0, 1),
       heading: -1,
       shown: -1,
+      opened: -1,
     }),
     [],
   );
 
-  useEffect(() => clearWords, []);
+  useEffect(
+    () => () => {
+      director.swaps = false;
+      clearWords();
+    },
+    [],
+  );
 
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
@@ -164,11 +181,18 @@ function Rig() {
       settleInto(v.near, rate);
       copy(perch.current, g);
       flap.current = 0;
+      director.swaps = false;
       clearWords();
     } else {
       advance(director.p, dt);
       const { k, from, to } = flight;
-      const dir = Math.sign(c.phone[to].x - c.phone[from].x) || (to > from ? 1 : -1);
+      const swipe = fx === 'hand' && upright();
+      const dir = swipe ? across() : Math.sign(c.phone[to].x - c.phone[from].x) || (to > from ? 1 : -1);
+      // The phone opens the next screen while nobody can see it.
+      director.swaps = swipe;
+      const opened = swipe ? (k > 0.42 ? to : from) : -1;
+      if (opened >= 0 && v.opened >= 0 && opened !== v.opened) useDemo.getState().go(SCENE_SCREENS[opened]);
+      v.opened = opened;
       // It winds up as it goes, and unwinds as it arrives.
       const wind = fx === 'shower' ? dir * 0.45 : 0;
       stand(v.near, c.phone[from], wind * smooth(0, 0.5, k));
@@ -210,8 +234,8 @@ function Rig() {
 
       if (fx === 'carry' && k > 0) flap.current = carry(turn.current, g, o, FEET, A, B, dir);
       if (fx === 'dive' && k > 0) flap.current = dive(turn.current, g, o, A, B, state.viewport.aspect);
-      if (fx === 'hand' && k > 0) flap.current = pull(turn.current, g, o, FEET, A, B, dir);
-      if (fx === 'hand') knockWords(state.camera as THREE.PerspectiveCamera, state.gl.domElement, dt);
+      if (fx === 'hand' && k > 0) flap.current = pull(turn.current, g, o, FEET, A, B, dir, state.viewport.width / 2);
+      if (fx === 'hand') knockWords(state.camera as THREE.PerspectiveCamera, state.gl.domElement, dir);
       else clearWords();
       if (fx === 'drop' && k > 0) flap.current = drop(turn.current, g, o, A, B, dir);
       if (fx === 'spin' && k > 0) {
@@ -221,7 +245,10 @@ function Rig() {
 
       if (k !== v.shown) {
         v.shown = k;
-        director.scenes.forEach((s, i) => s.style.setProperty('--lit', wordsAt(i).toFixed(3)));
+        director.scenes.forEach((s, i) => {
+          s.style.setProperty('--lit', wordsAt(i).toFixed(3));
+          s.style.setProperty('--off', wordsOff(i).toFixed(4));
+        });
       }
     }
     if (still || fx === 'carry' || fx === 'dive' || fx === 'drop' || fx === 'hand') g.visible = true;
@@ -260,13 +287,18 @@ function Coin() {
   const goal = useMemo(() => P(0, 0, 0, 0, 0, 0, 1), []);
   const cur = useMemo(() => ({ ...P(0, -3, -2.6, 0.4, 0, 0, 0.4) }), []);
   const hands = useRef(0);
+  const arrived = useRef(false);
 
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     const t = state.clock.elapsedTime;
-    const p = director.p;
     const still = director.reduced;
+    const waits = swiping() ? +(flight.k < GONE) : waiting();
+    const arrives = swiping() && flight.k >= GONE;
+    const p = propsAt();
     at(c.coin, p, goal);
+    // Behind the hero it draws in a little, so it does not cover the words.
+    if (flight.from === 0) goal.s *= 1 - 0.22 * waits;
 
     // Scene 1: spins like loose change. Scene 3: hops from the phone to the stand.
     const w1 = near(1, p);
@@ -289,11 +321,14 @@ function Coin() {
       goal.s *= lerp(1, Math.max(0.001, Math.min(1, k * 8, (0.94 - k) * 8)), w3);
     }
     const rate = w3 > 0.6 ? 16 : t < 2 ? 2.6 : 6;
-    for (const k of KEYS) cur[k] = damp(cur[k], goal[k], rate, dt);
+    // Out of sight, it can go straight to its next place.
+    const jump = arrives && !arrived.current;
+    arrived.current = arrives;
+    for (const k of KEYS) cur[k] = jump ? goal[k] : damp(cur[k], goal[k], rate, dt);
     const px = still ? 0 : state.pointer.x;
     const py = still ? 0 : state.pointer.y;
     const w0 = near(0, p);
-    outer.current.position.set(cur.x + px * 0.12 * w0, cur.y + py * 0.08 * w0, cur.z);
+    outer.current.position.set(cur.x + aside() * (viewport.width + 1.5) + px * 0.12 * w0, cur.y + py * 0.08 * w0, cur.z);
     outer.current.rotation.set(cur.rx - py * 0.16 * w0, cur.ry + px * 0.22 * w0, cur.rz);
     outer.current.scale.setScalar(Math.max(0.0001, cur.s));
     // It only turns while it is the sun or the turntable; otherwise ₹ sits upright.
@@ -340,6 +375,7 @@ function Stand() {
   const { viewport } = useThree();
   const pose = useMemo(() => choreography(viewport.width, viewport.height).stand, [viewport.width, viewport.height]);
   const k = useRef(0);
+  const arrived = useRef(false);
 
   const tex = useMemo(() => {
     const cv = document.createElement('canvas');
@@ -363,10 +399,12 @@ function Stand() {
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     const t = state.clock.elapsedTime;
-    k.current = damp(k.current, near(3, director.p), 8, dt);
+    const arrives = swiping() && flight.k >= GONE;
+    k.current = arrives && !arrived.current ? near(3, propsAt()) : damp(k.current, near(3, propsAt()), 8, dt);
+    arrived.current = arrives;
     const g = group.current;
     g.visible = k.current > 0.01;
-    g.position.set(pose.x, pose.y - (1 - k.current) * 2.4 + (director.reduced ? 0 : Math.sin(t * 1.2) * 0.03), pose.z);
+    g.position.set(pose.x + aside() * (viewport.width + 1.5), pose.y - (1 - k.current) * 2.4 + (director.reduced ? 0 : Math.sin(t * 1.2) * 0.03), pose.z);
     g.rotation.set(pose.rx, pose.ry + (director.reduced ? 0 : Math.sin(t * 0.8) * 0.05), pose.rz);
     g.scale.setScalar(pose.s * k.current);
     line.current.position.y = 0.02 + Math.sin(t * 2) * 0.48;

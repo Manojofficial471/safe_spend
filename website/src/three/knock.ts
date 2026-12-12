@@ -1,55 +1,69 @@
 import * as THREE from 'three';
-import { THEMES, director } from '@/lib/director';
+import { THEMES, director, upright } from '@/lib/director';
 import { smooth } from '@/lib/money';
 import { BODY } from './body';
-import { flight, grab } from './flight';
+import { GO, flight, grab, pullTime } from './flight';
 
 /**
- * Hand pull: the words of the scene being left stay where they are, the arm brushes them aside as it
- * reaches in, and the phone knocks them flying as it is pulled through.
- * A copy of the words is what gets hit, so the real ones never change.
+ * Hand pull: the words of the scene being left wait in place until the phone is pulled into them, then
+ * it kicks them off the screen. Words and lines stay whole and readable: each flies the way it was
+ * pushed, shoving the next one along its row, and the rows fan out around the phone.
+ * On an upright screen the words are under the phone, so there the arm sweeps them out along with it.
+ * A copy of the words is what gets kicked, so the real ones never change. Everything follows from
+ * `flight.k`, so a trip that is called off plays backwards and puts every word back.
  */
 
-/** Until here the words only give way; after it they are knocked off for good. */
-const PULLING = 0.36;
+/** The pull starts here; by LAST even the words the phone never reaches are on their way. */
+const PULLING = 0.41;
+const LAST = 0.5;
 
+/** Something that flies as one: a word, a button, or everything on a line of small print. */
 interface Piece {
-  el: HTMLElement;
-  /** Middle of its resting place on screen, half its size, and how far the copy was laid out from there. */
-  x: number; y: number; hw: number; hh: number; ox: number; oy: number;
-  dx: number; dy: number; turn: number;
-  vx: number; vy: number; spin: number;
-  /** Seconds since it was knocked off, or -1. */
+  /** What it is made of: how far each copy was laid out from its place, and where it sits from the middle. */
+  bits: { el: HTMLElement; ox: number; oy: number; rx: number; ry: number }[];
+  /** Middle of its resting place on screen, and half its size. */
+  x: number; y: number; hw: number; hh: number;
+  /** Which way it goes: 1 right, -1 left. */
+  way: number;
+  /** How far it has gone. */
+  gone: number;
+  /** `flight.k` when it was kicked, or -1. */
   hit: number;
+  /** The latest `flight.k` at which it goes. */
+  by: number;
 }
-/** Something that hits words: a thick line on screen, and how fast each end is going. */
-interface Bar { ax: number; ay: number; bx: number; by: number; r: number; avx: number; avy: number; bvx: number; bvy: number }
 
 let layer: HTMLElement | null = null;
 let pieces: Piece[] = [];
+/** Words that had already scrolled up under the menu on a tall screen: they just fade. */
+let strays: Piece[] = [];
 let of = -1;
-/** How far the words come down, so they wait below the menu instead of under it. */
+let heading = 0;
+/** How far the words come down, so they wait below the menu instead of under it, or up, to be all on screen. */
 let drop = 0;
-const bars: (Bar | null)[] = [null, null];
+/** True once the words are behind the 3D, where the phone and the arm pass in front of them. */
+let behind = false;
 
 export function clearWords() {
   layer?.remove();
   layer = null;
-  pieces = [];
+  pieces = strays = [];
   of = -1;
-  bars[0] = bars[1] = null;
+  heading = 0;
+  behind = false;
 }
 
+const back = () => document.querySelector('.stage-back') ?? document.body;
 const WHOLE = '.chip, .btn, .slide, .modules li';
 
-/** Copies the words of [scene] exactly where they are, cut into letters, words and buttons. */
-function copyWords(scene: HTMLElement) {
+/** Copies the words of [scene] exactly where they are, cut into words, lines of small print and buttons. */
+function copyWords(scene: HTMLElement, phoneFoot: number) {
   const box = scene.cloneNode(false) as HTMLElement;
   for (const a of ['id', 'data-off', 'data-pin']) box.removeAttribute(a);
   box.classList.add('knocked');
   box.setAttribute('aria-hidden', 'true');
   box.inert = true;
-  const parts: { el: HTMLElement; r: DOMRect }[] = [];
+  const parts: { el: HTMLElement; r: DOMRect; small?: boolean }[] = [];
   const kids = [...scene.children].filter((c): c is HTMLElement => c instanceof HTMLElement && +getComputedStyle(c).opacity > 0.05);
   if (!kids.length) return;
   for (const kid of kids) {
@@ -60,32 +74,45 @@ function copyWords(scene: HTMLElement) {
     Object.assign(copy.style, { position: 'absolute', margin: '0', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, opacity: getComputedStyle(kid).opacity });
     box.append(copy);
   }
-  scene.parentElement!.append(box);
+  back().append(box);
 
-  const onScreen = (r: DOMRect) => r.width > 0 && r.bottom > -innerHeight * 0.35 && r.top < innerHeight + 20;
+  const onScreen = (r: DOMRect) => r.width > 0 && r.bottom > -innerHeight * 0.35 && r.top < innerHeight * 1.4;
   box.querySelectorAll<HTMLElement>(WHOLE).forEach((el) => parts.push({ el, r: el.getBoundingClientRect() }));
   const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-  const cuts: { node: Text; bits: { from: number; to: number; r: DOMRect }[] }[] = [];
+  const cuts: { node: Text; lines: boolean; bits: { from: number; to: number; r: DOMRect }[] }[] = [];
   while (walk.nextNode()) {
     const node = walk.currentNode as Text;
     const parent = node.parentElement!;
     if (parent.closest(WHOLE)) continue;
-    const bits = [...node.data.matchAll(parent.closest('h1, h2, strong') ? /\S/gu : /\S+/gu)].map((m) => {
+    const bits: { from: number; to: number; r: DOMRect }[] = [];
+    const lines = !parent.closest('h1, h2, strong');
+    for (const m of node.data.matchAll(/\S+/gu)) {
       const range = document.createRange();
+      const last = bits[bits.length - 1];
+      const to = m.index + m[0].length;
+      range.setStart(node, lines && last ? last.from : m.index);
+      range.setEnd(node, to);
+      let r = range.getBoundingClientRect();
+      // Still on the same line as the word before: keep them together.
+      if (lines && last && r.height < last.r.height * 1.5) {
+        last.to = to;
+        last.r = r;
+        continue;
+      }
       range.setStart(node, m.index);
-      range.setEnd(node, m.index + m[0].length);
-      return { from: m.index, to: m.index + m[0].length, r: range.getBoundingClientRect() };
-    });
-    if (bits.some((b) => onScreen(b.r))) cuts.push({ node, bits });
+      r = range.getBoundingClientRect();
+      bits.push({ from: m.index, to, r });
+    }
+    if (bits.some((b) => onScreen(b.r))) cuts.push({ node, lines, bits });
   }
-  for (const { node, bits } of cuts) {
+  for (const { node, lines, bits } of cuts) {
     const out: (string | HTMLElement)[] = [];
     let at = 0;
     for (const b of bits) {
       const el = document.createElement('x-bit');
       el.textContent = node.data.slice(b.from, b.to);
       out.push(node.data.slice(at, b.from), el);
-      parts.push({ el, r: b.r });
+      parts.push({ el, r: b.r, small: lines });
       at = b.to;
     }
     out.push(node.data.slice(at));
@@ -93,126 +120,134 @@ function copyWords(scene: HTMLElement) {
   }
   // Cutting text up loses its kerning and line breaks, so put every bit back where it was.
   const now = parts.map((p) => p.el.getBoundingClientRect());
-  pieces = parts.flatMap(({ el, r }, i) => {
+  const lines: Piece[] = [];
+  pieces = parts.flatMap(({ el, r, small }, i) => {
     const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
     const ox = x - (now[i].left + now[i].right) / 2, oy = y - (now[i].top + now[i].bottom) / 2;
     el.style.translate = `${ox}px ${oy}px`;
     if (!onScreen(r)) return [];
-    el.style.willChange = 'translate, rotate, opacity';
-    return [{ el, x, y, hw: r.width / 2, hh: r.height / 2, ox, oy, dx: 0, dy: 0, turn: 0, vx: 0, vy: 0, spin: 0, hit: -1 }];
+    el.style.willChange = 'translate, rotate, scale, opacity';
+    const bit = { el, ox, oy, rx: x, ry: y };
+    const hw = r.width / 2, hh = r.height / 2;
+    // A bold number in the middle of a line belongs to that line.
+    const line = small && lines.find((l) => Math.abs(l.y - y) < hh * 0.6 && Math.abs(l.x - x) < l.hw + hw + 14);
+    if (line) {
+      const left = Math.min(line.x - line.hw, r.left), right = Math.max(line.x + line.hw, r.right);
+      line.bits.push(bit);
+      line.x = (left + right) / 2;
+      line.hw = (right - left) / 2;
+      return [];
+    }
+    const piece: Piece = { bits: [bit], x, y, hw, hh, way: 1, gone: 0, hit: -1, by: 1 };
+    if (small) lines.push(piece);
+    return [piece];
   });
+  for (const p of pieces)
+    for (const b of p.bits) {
+      b.rx -= p.x;
+      b.ry -= p.y;
+    }
+  if (upright()) {
+    strays = pieces.filter((p) => p.y < 90);
+    pieces = pieces.filter((p) => p.y >= 90);
+  }
   const top = Math.min(...pieces.map((p) => p.y - p.hh));
-  drop = Math.min(innerHeight * 0.35, Math.max(0, 84 - top));
+  const low = Math.max(...pieces.map((p) => p.y + p.hh)) - innerHeight + 28;
+  const rest = Math.max(84, phoneFoot);
+  drop = top < rest ? Math.min(innerHeight * 0.35, rest - top) : -Math.max(0, Math.min(low, top - rest));
   layer = box;
 }
 
 const v = new THREE.Vector3();
-const ends = [new THREE.Vector2(), new THREE.Vector2()];
-
-/** Follows the line from [a] to [b], in the space of [m], across the screen. */
-function track(i: number, m: THREE.Matrix4, a: [number, number], b: [number, number], radius: number, camera: THREE.PerspectiveCamera, view: DOMRect, dt: number) {
-  let r = 0;
-  [a, b].forEach((p, n) => {
-    v.set(p[0], p[1], 0).applyMatrix4(m);
-    const depth = camera.position.z - v.z;
-    r = Math.max(r, (radius * m.getMaxScaleOnAxis() * view.height) / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(1, depth)));
-    v.project(camera);
-    ends[n].set(view.left + ((v.x + 1) / 2) * view.width, view.top + ((1 - v.y) / 2) * view.height);
-  });
-  const [A, B] = ends;
-  const old = bars[i];
-  const rate = old && dt > 0 ? 1 / dt : 0;
-  bars[i] = {
-    ax: A.x, ay: A.y, bx: B.x, by: B.y, r,
-    avx: old ? (A.x - old.ax) * rate : 0, avy: old ? (A.y - old.ay) * rate : 0,
-    bvx: old ? (B.x - old.bx) * rate : 0, bvy: old ? (B.y - old.by) * rate : 0,
-  };
+/** A point on the phone, in pixels on screen. */
+function onPhone(x: number, y: number, camera: THREE.Camera, view: DOMRect) {
+  v.set(x, y, 0).applyMatrix4(grab.phone).project(camera);
+  return { x: view.left + ((v.x + 1) / 2) * view.width, y: view.top + ((1 - v.y) / 2) * view.height };
 }
 
-/** How deep [p] is inside [bar], and which way is out. */
-function touch(p: Piece, b: Bar, down: number) {
-  const x = p.x + p.dx, y = p.y + p.dy + down;
-  const lx = b.bx - b.ax, ly = b.by - b.ay;
-  const along = (px: number) => Math.min(1, Math.max(0, ((px - b.ax) * lx + (y - b.ay) * ly) / (lx * lx + ly * ly || 1)));
-  // Wide things are hit at their nearest point rather than their middle.
-  const reach = Math.max(0, p.hw - p.hh);
-  let t = along(x);
-  const px = Math.min(x + reach, Math.max(x - reach, b.ax + lx * t));
-  t = along(px);
-  let nx = px - (b.ax + lx * t), ny = y - (b.ay + ly * t);
-  const d = Math.hypot(nx, ny);
-  if (d < 0.5) [nx, ny] = [0, -1];
-  else [nx, ny] = [nx / d, ny / d];
-  return { deep: b.r + Math.min(p.hh, 26) * 0.6 - d, nx, ny, vx: b.avx + (b.bvx - b.avx) * t, vy: b.avy + (b.bvy - b.avy) * t };
+/** Decides who goes which way, and puts whoever is nearest the phone first. */
+function plan(dir: number, middle: { x: number; y: number }) {
+  heading = dir;
+  for (const p of pieces) {
+    // Words the phone is leaving behind clear off the other side.
+    p.way = upright() || (p.x - middle.x) * dir > 0 ? dir : -dir;
+    p.by = upright() ? GO + 0.02 : p.way !== dir ? PULLING : LAST;
+    p.hit = -1;
+  }
+  pieces.sort((a, b) => a.x * a.way - b.x * b.way);
 }
 
-/** Call once a frame during a hand pull, after the phone has been placed. */
-export function knockWords(camera: THREE.PerspectiveCamera, canvas: HTMLElement, dt: number) {
+/** Call once a frame during a hand pull, after the phone has been placed. [dir] is the way it is going. */
+export function knockWords(camera: THREE.PerspectiveCamera, canvas: HTMLElement, dir: number) {
   const { k, from, home } = flight;
   if (k === 0) return layer ? clearWords() : undefined;
   if (of !== from) {
     clearWords();
     of = from;
-    if (director.scenes[from]) copyWords(director.scenes[from]);
+    // On a tall screen the words go below the phone, clear of it.
+    const under = upright() ? onPhone(0, -BODY.h / 2, camera, canvas.getBoundingClientRect()).y + 16 : 0;
+    if (director.scenes[from]) copyWords(director.scenes[from], under);
   }
-  if (!layer || dt <= 0) return;
+  if (!layer) return;
+  if (behind !== k > 0.15) {
+    behind = !behind;
+    if (behind) back().prepend(layer);
+    else back().append(layer);
+  }
   // The background may change underneath them.
   const theme = THEMES[Math.min(THEMES.length - 1, Math.max(0, Math.round(director.p)))];
   layer.classList.toggle('on-cloud', theme === 'cloud');
   layer.classList.toggle('on-graphite', theme !== 'cloud');
-  layer.style.opacity = String(home ? smooth(0, 0.2, k) : 1 - smooth(0.68, 0.78, k));
+  layer.style.opacity = String(home ? smooth(0, 0.2, k) : 1 - smooth(0.7, 0.76, k));
   const down = drop * smooth(0, 0.24, k);
   layer.style.translate = `0 ${down.toFixed(1)}px`;
 
-  const view = canvas.getBoundingClientRect();
-  const straight = BODY.h / 2 - BODY.w * 0.3;
-  track(0, grab.phone, [0, straight], [0, -straight], BODY.w / 2, camera, view, dt);
-  track(1, grab.matrix, [-0.5, 0], [7, 0], 0.4, camera, view, dt);
-  const pulling = k > PULLING && !home;
-  const H = view.height;
+  for (const p of strays) for (const { el } of p.bits) el.style.opacity = String(1 - smooth(0, 0.07, k));
 
-  for (const p of pieces) {
-    for (let i = pulling ? 0 : 1; i < 2 && !home; i++) {
-      const c = touch(p, bars[i]!, down);
-      if (c.deep <= 0) continue;
-      if (!pulling) {
-        // Parted by the arm, like grass.
-        const give = c.deep * Math.min(1, dt * 16);
-        p.dx += c.nx * give;
-        p.dy += c.ny * give;
-        p.turn += (c.nx * 0.5 - p.turn) * Math.min(1, dt * 8) * Math.min(1, 30 / p.hw);
-        continue;
-      }
-      const into = (c.vx - p.vx) * c.nx + (c.vy - p.vy) * c.ny;
-      if (into < 20) continue;
-      p.vx += c.nx * Math.max(into * 1.25, H * 0.5) + (c.vx - p.vx) * 0.3;
-      p.vy += c.ny * Math.max(into, H * 0.3) * 0.9;
-      if (p.hit < 0) {
-        p.hit = 0;
-        p.vy -= H * (0.25 + Math.random() * 0.75);
-        p.spin = (Math.sign(p.vx) || 1) * (3 + Math.random() * 9) * Math.min(1, 40 / p.hw);
-      }
-      const fast = Math.hypot(p.vx, p.vy) / (H * 3.2);
-      if (fast > 1) {
-        p.vx /= fast;
-        p.vy /= fast;
-      }
+  const view = canvas.getBoundingClientRect();
+  const W = view.width, H = view.height;
+  const middle = onPhone(0, 0, camera, view);
+  if (heading !== dir) plan(dir, middle);
+  // The edge of the phone that does the kicking.
+  const head = onPhone((dir * BODY.w) / 2, BODY.h / 2, camera, view);
+  const foot = onPhone((dir * BODY.w) / 2, -BODY.h / 2, camera, view);
+
+  pieces.forEach((p, i) => {
+    const y = p.y + down;
+    const t = Math.min(1, Math.max(0, (y - head.y) / (foot.y - head.y || 1)));
+    /** How far it has to be to stay clear of the phone. */
+    const kicked = p.way === dir && !upright() ? (head.x + (foot.x - head.x) * t - p.x) * dir + p.hw + 6 : -1;
+    /** …and of the word behind it, which shoves it along. */
+    let shoved = 0;
+    for (let j = 0; j < i; j++) {
+      const q = pieces[j];
+      if (q.way !== p.way || q.gone === 0 || Math.abs(q.y - p.y) > Math.min(q.hh, p.hh)) continue;
+      const gap = (p.x - q.x) * p.way - p.hw - q.hw;
+      if (gap > -4) shoved = Math.max(shoved, q.gone - gap * 0.6);
     }
-    if (p.hit >= 0 && !home) {
-      p.hit += dt;
-      p.vy += H * 3 * dt;
-    } else {
-      // A spring back to where it belongs.
-      p.hit = -1;
-      p.vx += (-110 * p.dx - 15 * p.vx) * dt;
-      p.vy += (-110 * p.dy - 15 * p.vy) * dt;
-      p.spin += (-110 * p.turn - 15 * p.spin) * dt;
+    if (p.hit > k) p.hit = -1;
+    if (p.hit < 0 && k > Math.min(p.by, PULLING)) {
+      // Rows go one after another, starting level with the hand.
+      const turn = (Math.abs(y - middle.y) / H) * 0.07;
+      if (kicked > 0 || shoved > 0 || k > p.by + turn) p.hit = k;
     }
-    p.dx += p.vx * dt;
-    p.dy += p.vy * dt;
-    p.turn += p.spin * dt;
-    p.el.style.translate = `${(p.ox + p.dx).toFixed(1)}px ${(p.oy + p.dy).toFixed(1)}px`;
-    p.el.style.rotate = `${p.turn.toFixed(3)}rad`;
-    p.el.style.opacity = p.hit < 0 ? '1' : String(1 - smooth(0.3, 0.75, p.hit));
-  }
+    const s = p.hit < 0 ? 0 : (k - p.hit) * pullTime();
+    p.gone = p.hit < 0 ? 0 : Math.max(W * (upright() ? 0.7 * s + 5.5 * s * s : 0.75 * s + 1.9 * s * s), kicked, shoved);
+
+    // Rows above the hand fly up and those below fly down, each pointing the way it is going.
+    const fan = Math.min(0.5, Math.max(-0.5, (y - middle.y) / H)) * 0.42 - 0.05;
+    const dx = p.way * p.gone, dy = p.gone * fan;
+    const tip = Math.atan(fan) * p.way * smooth(0, 0.16, s);
+    // Squashed by the blow for a moment.
+    const squash = Math.sin(Math.PI * Math.min(1, s / 0.16)) * Math.min(0.14, 14 / p.hw);
+    const sx = 1 - squash, sy = 1 + squash * 0.8;
+    const cos = Math.cos(tip), sin = Math.sin(tip);
+    for (const { el, ox, oy, rx, ry } of p.bits) {
+      const x = rx * sx * cos - ry * sy * sin - rx, y = rx * sx * sin + ry * sy * cos - ry;
+      el.style.translate = `${(ox + dx + x).toFixed(1)}px ${(oy + dy + y).toFixed(1)}px`;
+      el.style.rotate = `${tip.toFixed(3)}rad`;
+      el.style.scale = `${sx.toFixed(3)} ${sy.toFixed(3)}`;
+      el.style.opacity = String(1 - smooth(0.4, 0.62, s));
+    }
+  });
 }

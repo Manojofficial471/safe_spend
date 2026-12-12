@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import OwlMark from './OwlMark';
 import { director, THEMES } from '@/lib/director';
+import { site } from '@/lib/site';
 
 /** Takes its ink from whatever it is floating over. */
 export default function Nav() {
@@ -52,6 +53,7 @@ export default function Nav() {
         <a href="#safe">How it works</a>
         <a href="#try">Try it</a>
         <a href="#private">Privacy</a>
+        <a href={site.github}>GitHub</a>
       </nav>
       <a className="btn small" href="#get">
         Get the app

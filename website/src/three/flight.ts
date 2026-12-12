@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { director } from '@/lib/director';
+import { director, upright } from '@/lib/director';
 import { smooth } from '@/lib/money';
 import { BODY } from './body';
 import { GRIP, HOLD, TILT } from './hand-shape';
@@ -86,7 +86,7 @@ export function advance(p: number, dt: number) {
   if (f.from === f.to) return;
   const home = (f.home = w === f.from);
   const hurry = !home && w !== f.to ? 2 : 1;
-  f.k = Math.min(1, Math.max(0, f.k + ((home ? -1 : 1) * dt * hurry) / (director.fx === 'liquid' ? POUR_S : director.fx === 'save' ? SAVE_S : director.fx === 'hand' ? PULL_S : TRIP_S)));
+  f.k = Math.min(1, Math.max(0, f.k + ((home ? -1 : 1) * dt * hurry) / (director.fx === 'liquid' ? POUR_S : director.fx === 'save' ? SAVE_S : director.fx === 'hand' ? pullTime() : TRIP_S)));
   if (f.k === 1) {
     f.from = f.to;
     f.k = 0;
@@ -133,13 +133,17 @@ export const owlAt = () => smooth(0.12, 0.9, flight.k);
 export const wordsAt = (i: number) => {
   const { k, from, to, home } = flight;
   if (director.fx === 'hand')
-    // The old words are handed over to knock.ts, and the new ones wait for the hand to get out of the way.
-    return Math.max(i === from ? (home ? 1 - smooth(0, 0.2, k) : +(k === 0)) : 0, i === to ? smooth(0.76, 0.94, k) : 0);
+    // The old words are handed over to knock.ts, and the new ones wait until they are gone.
+    return Math.max(i === from ? (home ? 1 - smooth(0, 0.2, k) : +(k === 0)) : 0, i === to ? (upright() ? +(k > GONE) : smooth(0.66, 0.84, k)) : 0);
   return Math.max(
     i === from ? 1 - smooth(0, 0.16, k) : 0,
     i === to ? smooth(0.66, 0.9, k) : 0,
   );
 };
+
+/** How far to the side scene [i]'s words are, in screen widths: on an upright screen they ride in behind the phone. */
+export const wordsOff = (i: number) =>
+  director.fx === 'hand' && upright() && i === flight.to && i !== flight.from && flight.k > 0 ? -across() * glide(flight.k - 0.015) : 0;
 
 /* ───────────────────────── Coin spin (the other transition) ───────────────────────── */
 
@@ -291,6 +295,20 @@ export function drop(phone: THREE.Object3D, holder: THREE.Object3D, perch: THREE
 /* ───────────────────────── Hand pull ───────────────────────── */
 
 const PULL_S = 2.3;
+/** On an upright screen there is no room to pull the phone across, so it is pulled right off, and back in from the other side. */
+const SWIPE_S = 1.9;
+/** Seconds the pull takes on this screen. */
+export const pullTime = () => (upright() ? SWIPE_S : PULL_S);
+/** Upright: the phone leaves from GO, and is out of sight at GONE. */
+export const GO = 0.29;
+export const GONE = 0.5;
+/** Upright: which way everything moves. Onwards is always left, like turning a page. */
+export const across = () => (flight.to > flight.from ? -1 : 1);
+/** Upright: how far the phone still is from its new place, 1 = just off the screen. Slightly overshoots. */
+const glide = (k: number) => {
+  const u = Math.min(1, Math.max(0, (k - GONE) / (1 - GONE)));
+  return Math.exp(-6 * u) * Math.cos(4.2 * u) * (1 - smooth(0.8, 1, u));
+};
 /** The moment the hand meets the phone. */
 const TOUCH = 0.215;
 
@@ -330,32 +348,44 @@ const ride = (a: Float32Array, k: number) => {
   return a[i] + (a[i + 1] - a[i]) * (t - i);
 };
 
+/** Upright: gathers speed on the way out. 1 = just off the screen. */
+const leaving = (k: number) => Math.pow(Math.min(1, Math.max(0, (k - GO) / (GONE - GO))), 2.1);
+/** Upright: how far aside everything that goes along with the phone is, 1 or -1 = just off the screen. */
+export const aside = () =>
+  director.fx !== 'hand' || director.reduced || !upright() || flight.k === 0 ? 0 : across() * (flight.k < GONE ? leaving(flight.k) : -glide(flight.k));
+
 /** Where the phone and the hand are, how far the hand has closed (0–1, below 0 = spread wide), and which side it comes from (-1 left, 1 right). */
 export const grab = { phone: new THREE.Matrix4(), matrix: new THREE.Matrix4(), grip: 0, side: 1 };
 const step = new THREE.Matrix4();
 
 /**
  * A hand swings in from the side the phone is heading for, takes hold, tugs, and pulls it across.
+ * [half] is half the width of the view; on an upright screen the phone goes past it and returns from the other side.
  * The phone hangs from the grip, and the owl, standing at [feet], hangs on.
  */
-export function pull(phone: THREE.Object3D, holder: THREE.Object3D, perch: THREE.Object3D, feet: THREE.Vector3, a: THREE.Object3D, b: THREE.Object3D, dir: number) {
+export function pull(phone: THREE.Object3D, holder: THREE.Object3D, perch: THREE.Object3D, feet: THREE.Vector3, a: THREE.Object3D, b: THREE.Object3D, dir: number, half: number) {
   const { k } = flight;
-  const e = ride(RIDE.go, k);
-  const speed = ride(RIDE.speed, k);
-  const since = (k - TOUCH) * PULL_S;
+  const swipe = upright();
+  const e = swipe ? +(k >= GONE) : ride(RIDE.go, k);
+  const out = swipe ? leaving(k) : 0;
+  const left = swipe && k >= GONE ? glide(k) : 0;
+  const lean = swipe ? (k < GONE ? -out : -left) * 0.8 : ride(RIDE.lean, k);
+  const speed = swipe ? (k < GONE ? out : left) : ride(RIDE.speed, k);
+  const since = (k - TOUCH) * pullTime();
   const bump = since > 0 ? Math.sin(since * 15) * Math.exp(-since * 8) : 0;
   const mix = (x: number, y: number) => x + (y - x) * e;
   const size = mix(a.scale.x, b.scale.x);
 
   // It turns about the hand rather than its own middle.
-  const tilt = -dir * (ride(RIDE.lean, k) * 0.24 + bump * 0.05);
+  const tilt = -dir * (lean * 0.24 + bump * 0.05);
   const hx = dir * (BODY.w / 2) * size;
   const hy = HOLD * size;
   V.c.lerpVectors(a.position, b.position, e);
   V.c.x += hx - (hx * Math.cos(tilt) - hy * Math.sin(tilt)) - dir * bump * 0.07;
   V.c.y += hy - (hx * Math.sin(tilt) + hy * Math.cos(tilt));
   // Lifted over, rather than dragged.
-  V.c.y += Math.sin(Math.PI * Math.min(1, Math.max(0, e))) * 0.34 * size;
+  V.c.y += (swipe ? speed * 0.5 : Math.sin(Math.PI * Math.min(1, Math.max(0, e)))) * 0.34 * size;
+  if (swipe) V.c.x += dir * (half + BODY.w * size + 0.3) * (k < GONE ? out : -left);
   V.c.z += Math.max(0, speed) * 0.5;
   V.r.set(mix(a.rotation.x, b.rotation.x), mix(a.rotation.y, b.rotation.y) + dir * (speed * 0.2 + bump * 0.12), mix(a.rotation.z, b.rotation.z) + tilt);
   V.w.compose(V.c, V.q.setFromEuler(V.r), V.s.setScalar(size));
@@ -365,12 +395,13 @@ export function pull(phone: THREE.Object3D, holder: THREE.Object3D, perch: THREE
   // The owl keeps its feet planted and sways a moment later than the phone.
   V.g.copy(feet).applyMatrix4(V.w);
   perch.rotation.copy(V.r);
-  perch.rotation.z -= dir * ride(RIDE.lean, k - 0.03) * 0.2;
+  perch.rotation.z -= dir * (swipe ? lean : ride(RIDE.lean, k - 0.03)) * 0.2;
   perch.scale.setScalar(size);
   perch.position.copy(feet).multiplyScalar(size).applyEuler(perch.rotation).negate().add(V.g);
 
   grab.phone.copy(V.w);
-  grab.side = dir;
+  // Upright: the hand has let go by the time the phone comes back in.
+  grab.side = swipe && k >= GONE ? 0 : dir;
   // Loose on the way in, spread just before it lands, shut, then loose again as it leaves.
   const hold = smooth(TOUCH - 0.03, TOUCH + 0.075, k) * (1 - smooth(0.73, 0.83, k));
   const loose = 0.4 * (1 - smooth(0.06, 0.16, k)) + 0.35 * smooth(0.88, 0.97, k);

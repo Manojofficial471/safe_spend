@@ -3,7 +3,7 @@ import Stage from '@/components/Stage';
 import JarSection from '@/components/JarSection';
 import Privacy from '@/components/Privacy';
 import Footer from '@/components/Footer';
-import FxSwitch from '@/components/FxSwitch';
+// import FxSwitch from '@/components/FxSwitch';
 
 export default function Page() {
   return (
@@ -15,7 +15,8 @@ export default function Page() {
         <Privacy />
       </main>
       <Footer />
-      {process.env.NODE_ENV === 'development' && <FxSwitch />}
+      {/* The bar for trying out scene transitions. Switched off for now. */}
+      {/* {process.env.NODE_ENV === 'development' && <FxSwitch />} */}
     </>
   );
 }

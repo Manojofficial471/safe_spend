@@ -12,17 +12,25 @@ export default function Footer() {
     <footer id="get" className="foot on-graphite" data-theme="graphite">
       <div className="foot-top">
         <h2>Give your money an owl</h2>
-        {live.length ? (
-          <div className="chips">
-            {live.map(([name, url]) => (
-              <a key={name} className="btn" href={url!}>
-                Get it on {name}
-              </a>
-            ))}
-          </div>
-        ) : (
-          <p>Coming soon to iPhone and Android.</p>
+        <div className="chips">
+          {live.map(([name, url]) => (
+            <a key={name} className="btn" href={url!}>
+              Get it on {name}
+            </a>
+          ))}
+          {site.apkUrl && !site.playStoreUrl && (
+            <a className="btn" href={site.apkUrl}>
+              Download for Android
+            </a>
+          )}
+          <a className="btn quiet" href={site.github}>
+            See the code on GitHub
+          </a>
+        </div>
+        {site.apkUrl && !site.playStoreUrl && (
+          <p>Open the downloaded file to install it. Android may ask you to allow apps from your browser first.</p>
         )}
+        {!site.appStoreUrl && <p>The iPhone app is coming soon.</p>}
       </div>
 
       {/* The coin from the top of the page, setting like a sun. */}

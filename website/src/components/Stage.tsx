@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DAYS_LEFT, MONTH, QUICK, limits, useDemo, type Screen } from '@/lib/demo';
-import { director, THEMES } from '@/lib/director';
+import { director, SCENE_SCREENS, THEMES } from '@/lib/director';
 import { itemFor } from '@/lib/item';
 import { money, smooth, workHours } from '@/lib/money';
 import { ICONS, type IconName } from '@/phone/icons';
@@ -11,7 +11,6 @@ import { useOwl } from '@/three/owl-store';
 
 const StageScene = dynamic(() => import('@/three/StageScene'), { ssr: false });
 
-const SCENE_SCREENS: Screen[] = ['home', 'home', 'spend', 'scan', 'home'];
 const COLORS = { graphite: [28, 29, 32], cloud: [242, 244, 241] } as const;
 
 export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => (
@@ -78,7 +77,7 @@ export default function Stage() {
       const now = Math.round(p);
       if (now !== scene) {
         // The phone opens whatever this part of the page is talking about.
-        if (scene >= 0) useDemo.getState().go(SCENE_SCREENS[now]);
+        if (scene >= 0 && !director.swaps) useDemo.getState().go(SCENE_SCREENS[now]);
         scene = now;
         dispatchEvent(new Event('scenechange'));
       }

@@ -15,6 +15,10 @@ A private money tracker for Android and iOS, built with Flutter.
 
 KaasuWise turns your monthly budget into one number: what you can safely spend today. Spend less and tomorrow's limit grows. Everything is stored on your phone, with no account to create.
 
+## Download
+
+**Android 7 or newer:** [download KaasuWise.apk](https://github.com/Manojofficial471/safe_spend/releases/latest/download/KaasuWise.apk) and open it to install. Android may ask you to allow apps from your browser first.
+
 ## Every rupee has an animation
 
 Saving an entry plays one of six animations you can choose from, including a coin jar, a receipt printer and a card tap. They're drawn in Flutter with custom painters, with no image or video files.
