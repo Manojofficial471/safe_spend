@@ -7,6 +7,7 @@ import 'core/home_widget_sync.dart';
 import 'core/kaasu_logo.dart';
 import 'core/reminders.dart';
 import 'core/theme.dart';
+import 'core/updater.dart';
 import 'data/db.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/shell.dart';
@@ -15,6 +16,7 @@ import 'screens/scan_pay_screen.dart';
 import 'screens/tools/bills_screen.dart';
 import 'screens/tools/cards_screen.dart';
 import 'screens/tools/catchup_screen.dart';
+import 'screens/update_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,7 +52,12 @@ Future<void> main() async {
     });
   }
   // Existing users get the one-time notification permission prompt.
-  if (c.onboarded.value) Future.delayed(const Duration(seconds: 2), c.askForReminders);
+  if (c.onboarded.value) {
+    Future.delayed(const Duration(seconds: 2), () async {
+      await c.askForReminders();
+      await Updater.instance.start();
+    });
+  }
 }
 
 /// Home-screen widget buttons: kaasuwise://add, income, scan, nothing, quick?i=N.
@@ -112,6 +119,8 @@ void _onReminder(String payload, String? action) {
       if (ctx != null && p != null) {
         showAddExpense(ctx, prefill: (amount: p.amount, note: p.name, categoryId: 'other'));
       }
+    case 'update':
+      if (ctx != null) showUpdateSheet(ctx);
     case 'weekly':
       Get.to(() => const CatchUpScreen());
   }

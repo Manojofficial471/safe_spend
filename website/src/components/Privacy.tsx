@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-const NOPE = ['Account', 'Bank login', 'Servers', 'Internet'];
+const NOPE = ['Account', 'Bank login', 'Servers', 'Ads'];
 
 export default function Privacy() {
   const list = useRef<HTMLUListElement>(null);
@@ -19,8 +19,8 @@ export default function Privacy() {
       <div>
         <h2>Nobody’s watching but the owl</h2>
         <p>
-          KaasuWise never asks for internet permission, so what you spend stays on your phone. Your backup is a file, and
-          you decide where it goes.
+          What you spend never leaves your phone. The app uses the internet only to check for updates. Your backup is a
+          file, and you decide where it goes.
         </p>
       </div>
       <ul ref={list} className={seen ? 'nope seen' : 'nope'} aria-label="Things KaasuWise does not need">

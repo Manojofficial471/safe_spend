@@ -13,11 +13,11 @@ A private money tracker for Android and iOS, built with Flutter.
 
 </div>
 
-KaasuWise turns your monthly budget into one number: what you can safely spend today. Spend less and tomorrow's limit grows. Everything is stored on your phone, with no account to create.
+KaasuWise turns your monthly budget into one number: what you can safely spend today. Spend less and tomorrow's limit grows. Your money data is stored on your phone and never leaves it, with no account to create.
 
 ## Download
 
-**Android 7 or newer:** [download KaasuWise.apk](https://github.com/Manojofficial471/safe_spend/releases/latest/download/KaasuWise.apk) and open it to install. Android may ask you to allow apps from your browser first.
+**Android 7 or newer:** [download KaasuWise.apk](https://github.com/Manojofficial471/safe_spend/releases/latest/download/KaasuWise.apk) and open it to install. Android may ask you to allow apps from your browser first. From version 1.0.1 the app tells you when a new version is out and can download it for you. That is the only thing it uses the internet for.
 
 ## Every rupee has an animation
 
@@ -73,6 +73,15 @@ flutter run
 ```
 
 To run the tests, use `flutter test`.
+
+## Build a release
+
+| Build | Command | Internet permission |
+|---|---|---|
+| GitHub (updates itself) | `tool/build.sh github` | Yes, only to check for and download updates |
+| Play Store | `tool/build.sh play` | No |
+
+Before each release, raise both numbers in `version:` in `pubspec.yaml` (like `1.0.2+3`). Tag the GitHub release `v1.0.2` and name its file `KaasuWise.apk`, or the app won't find it.
 
 ## Project structure
 

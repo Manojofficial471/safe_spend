@@ -16,6 +16,7 @@ import 'more_screen.dart';
 import 'scan_pay_screen.dart';
 import 'tools/bills_screen.dart';
 import 'tools/cards_screen.dart';
+import 'update_sheet.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -35,6 +36,7 @@ class HomeScreen extends StatelessWidget {
           children: [
             _header(c),
             const SizedBox(height: 20),
+            const UpdateBanner(),
             _JarHero(c),
             const SizedBox(height: 12),
             _quickActions(context),

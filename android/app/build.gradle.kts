@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -12,6 +13,13 @@ val releaseKey = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+
+// `--dart-define=UPDATER=true` makes the GitHub build, which updates itself and
+// needs internet. Without it you get the Play Store build, which has neither.
+val updater = (project.findProperty("dart-defines") as String? ?: "")
+    .split(",")
+    .filter { it.isNotEmpty() }
+    .any { String(Base64.getDecoder().decode(it)) == "UPDATER=true" }
 
 android {
     namespace = "com.safespend.safe_spend"
@@ -38,6 +46,16 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    sourceSets {
+        getByName("main").java.srcDir(if (updater) "src/updater/kotlin" else "src/noupdater/kotlin")
+        if (updater) {
+            getByName("main").res.srcDir("src/updater/res")
+            for (type in listOf("debug", "profile", "release")) {
+                getByName(type).manifest.srcFile("src/updater/AndroidManifest.xml")
+            }
+        }
     }
 
     signingConfigs {

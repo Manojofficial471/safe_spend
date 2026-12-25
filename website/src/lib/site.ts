@@ -11,5 +11,5 @@ export const site = {
   appStoreUrl: null as string | null,
   playStoreUrl: null as string | null,
   description:
-    'KaasuWise turns the rest of your month into one number: what is safe to spend today. Private, offline, and watched over by an owl.',
+    'KaasuWise turns the rest of your month into one number: what is safe to spend today. Private, kept on your phone, and watched over by an owl.',
 };

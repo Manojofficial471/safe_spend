@@ -157,6 +157,33 @@ class Reminders {
     }
   }
 
+  /// Shows a notification right now (new app version).
+  static Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+  }) async {
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        payload: payload,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'updates',
+            'App updates',
+            channelDescription: 'Tells you when a new version of KaasuWise is out',
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Could not show notification: $e');
+    }
+  }
+
   static Future<List<String>> pending() async {
     if (!_ready) return [];
     return [

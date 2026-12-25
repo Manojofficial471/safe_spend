@@ -1,8 +1,12 @@
 import 'package:intl/intl.dart';
 
 final _money = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+final _moneyPaise = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
 String money(num v) => _money.format(v);
+
+/// Like [money], but keeps the paise when there are any: for amounts to pay.
+String moneyExact(num v) => v == v.roundToDouble() ? money(v) : _moneyPaise.format(v);
 
 String hoursLabel(double hours) {
   if (hours <= 0) return '';

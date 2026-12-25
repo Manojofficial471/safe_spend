@@ -208,15 +208,16 @@ class UpiPaySheet extends StatefulWidget {
 
 class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
   final c = Get.find<AppController>();
-  late final _amount = TextEditingController(
-    text: widget.upi.amount != null ? widget.upi.amount!.toStringAsFixed(0) : '',
-  );
+  late final _amount = TextEditingController(text: _startAmount(widget.upi.amount));
   late final Merchant? _known = c.merchants[widget.upi.vpa];
   late String _cat = _known?.categoryId ?? 'grocery';
   late bool _want = categoryById(_cat).defaultWant;
   bool _waitingForPayment = false;
 
   double get amount => double.tryParse(_amount.text) ?? 0;
+
+  static String _startAmount(double? a) =>
+      a == null ? '' : a.toStringAsFixed(a == a.roundToDouble() ? 0 : 2);
 
   @override
   void initState() {
@@ -242,7 +243,7 @@ class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
   Future<void> _pay({String? iosScheme}) async {
     if (amount <= 0) return;
     HapticFeedback.mediumImpact();
-    final ok = await launchUpi(widget.upi, amount, 'KaasuWise', iosScheme: iosScheme);
+    final ok = await launchUpi(widget.upi, amount, iosScheme: iosScheme);
     if (!ok) {
       Get.snackbar(
         'No UPI app found',
@@ -287,12 +288,70 @@ class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
     );
   }
 
+  /// For when the UPI app warns about or blocks a payment opened from another
+  /// app: copy the UPI ID and let the user pay from inside their own app.
+  Future<void> _payByUpiId() async {
+    if (amount <= 0) return;
+    await Clipboard.setData(ClipboardData(text: widget.upi.vpa));
+    final apps = await installedUpiApps();
+    if (!mounted) return;
+    showAppSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 6),
+                child: Text(
+                  'UPI ID copied',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  'Open your UPI app, choose "Pay to UPI ID", paste '
+                  '${widget.upi.vpa} and pay ${moneyExact(amount)}. '
+                  'Check the name before you pay, then come back here to log it.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+              ),
+              for (final app in apps)
+                ListTile(
+                  title: Text('Open ${app.label}'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    Navigator.pop(sheet);
+                    _waitingForPayment = await openUpiApp(app);
+                    if (_waitingForPayment) c.setPendingScan(widget.upi.name, amount);
+                  },
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirm() async {
+    var blocked = false;
     final paid = await Get.dialog<bool>(
       AlertDialog(
         title: const Text('Did the payment go through?'),
-        content: Text('${money(amount)} to ${widget.upi.name}'),
+        content: Text('${moneyExact(amount)} to ${widget.upi.name}'),
         actions: [
+          TextButton(
+            onPressed: () {
+              blocked = true;
+              Get.back(result: false);
+            },
+            child: const Text('It was blocked'),
+          ),
           TextButton(onPressed: () => Get.back(result: false), child: const Text('No')),
           FilledButton(onPressed: () => Get.back(result: true), child: const Text('Yes, log it')),
         ],
@@ -302,6 +361,7 @@ class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
       await _log();
     } else {
       await c.clearPendingScan();
+      if (blocked && mounted) await _payByUpiId();
     }
   }
 
@@ -375,9 +435,10 @@ class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
             TextField(
               controller: _amount,
               autofocus: widget.upi.amount == null,
+              readOnly: widget.upi.amountLocked,
               onChanged: (_) => setState(() {}),
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900),
               decoration: const InputDecoration(
@@ -432,11 +493,24 @@ class _UpiPaySheetState extends State<UpiPaySheet> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 8),
             GradientButton(
-              label: amount > 0 ? 'Pay ${money(amount)} via UPI' : 'Enter amount',
+              label: amount > 0 ? 'Pay ${moneyExact(amount)} via UPI' : 'Enter amount',
               icon: Icons.bolt_rounded,
               onTap: amount > 0 ? _payTapped : null,
             ),
+            if (widget.upi.amountTypedInUpiApp && amount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'This shop\'s QR is protected, so type ${moneyExact(amount)} again in your UPI app.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+              ),
             const SizedBox(height: 8),
+            TextButton(
+              onPressed: amount > 0 ? _payByUpiId : null,
+              child: const Text('Risk warning? Copy UPI ID instead'),
+            ),
             TextButton(
               onPressed: amount > 0 ? _log : null,
               child: const Text('Already paid? Just log it'),

@@ -15,6 +15,7 @@ import '../core/habits.dart';
 import '../core/icons.dart';
 import '../core/money_animations.dart';
 import '../core/theme.dart';
+import '../core/updater.dart';
 import '../core/widgets.dart';
 import 'expense_tile.dart';
 import 'scan_pay_screen.dart';
@@ -26,6 +27,7 @@ import 'tools/occasions_screen.dart';
 import 'tools/split_screen.dart';
 import 'tools/udhaar_screen.dart';
 import 'tools/wishlist_screen.dart';
+import 'update_sheet.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -155,7 +157,9 @@ class MoreScreen extends StatelessWidget {
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
-                      'Private by design. No account, no servers, no internet permission. Everything stays on this phone.',
+                      updaterBuild
+                          ? 'Private by design. No account, no servers. Your money data never leaves this phone. Internet is used only to check for updates.'
+                          : 'Private by design. No account, no servers, no internet permission. Everything stays on this phone.',
                       style: TextStyle(color: AppColors.muted, height: 1.4),
                     ),
                   ),
@@ -269,6 +273,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       activeTrackColor: AppColors.primary,
     ),
   );
+
+  Future<void> _checkForUpdate() async {
+    final u = Updater.instance;
+    if (!u.hasUpdate) {
+      final reached = await u.check();
+      if (!mounted) return;
+      if (!reached) {
+        Get.snackbar(
+          'Could not check',
+          'GitHub did not answer. Check your internet and try again.',
+          snackPosition: SnackPosition.TOP,
+          colorText: AppColors.text,
+        );
+        return;
+      }
+    }
+    showUpdateSheet(context);
+  }
 
   Future<void> _pickCheckinTime() async {
     final m = c.checkinMinute.value;
@@ -416,6 +438,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+          if (Updater.enabled) ...[
+            const SectionTitle('Updates'),
+            Obx(() {
+              final u = Updater.instance;
+              final checking = u.state.value == UpdateState.checking;
+              return GlassCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: [
+                    _switch(
+                      Icons.system_update_rounded,
+                      'Check automatically',
+                      'Once a day, and tells you when there is a new version',
+                      u.auto.value,
+                      u.setAuto,
+                    ),
+                    const Divider(height: 1, color: AppColors.border),
+                    ListTile(
+                      leading: const Icon(Icons.refresh_rounded),
+                      title: Text(
+                        u.hasUpdate
+                            ? 'Get KaasuWise ${u.version.value}'
+                            : checking
+                            ? 'Checking…'
+                            : 'Check for updates',
+                      ),
+                      subtitle: Text('You have version ${u.current.value}'),
+                      onTap: checking ? null : _checkForUpdate,
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
           const SectionTitle('Backup'),
           GlassCard(
             padding: const EdgeInsets.symmetric(vertical: 4),
