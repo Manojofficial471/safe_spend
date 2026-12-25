@@ -13,6 +13,7 @@ const EACH = 100;
 export default function JarSection() {
   const root = useRef<HTMLElement>(null);
   const api = useRef<JarApi | null>(null);
+  const [mobile, setMobile] = useState<boolean | null>(null);
   const [near, setNear] = useState(false);
   const [active, setActive] = useState(false);
   const [count, setCount] = useState(0);
@@ -25,11 +26,27 @@ export default function JarSection() {
     if (full) lastTap.current = performance.now();
   }, [full]);
 
+  const drop = (spread = 0.8) => {
+    if (mobile) setCount((n) => Math.min(COINS, n + 1));
+    else api.current?.drop((Math.random() - 0.5) * spread);
+  };
+
   const startAgain = () => {
     const now = performance.now();
-    if (now - lastTap.current > 900) api.current?.empty();
+    if (now - lastTap.current > 900) {
+      if (mobile) setCount(0);
+      else api.current?.empty();
+    }
     lastTap.current = now;
   };
+
+  useEffect(() => {
+    const compact = matchMedia('(max-width: 767px) and (prefers-reduced-motion: reduce)');
+    const sync = () => setMobile(compact.matches);
+    sync();
+    compact.addEventListener('change', sync);
+    return () => compact.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     const load = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: '60%' });
@@ -42,8 +59,20 @@ export default function JarSection() {
     };
   }, []);
 
+  // The flat jar also has a few coins in it when you arrive.
+  useEffect(() => {
+    if (!mobile || !near) return;
+    setCount(0);
+    let n = 0;
+    const id = setInterval(() => {
+      if (n++ < 14) setCount((c) => Math.min(COINS, c + 1));
+      else clearInterval(id);
+    }, 60);
+    return () => clearInterval(id);
+  }, [mobile, near]);
+
   const pour = () => {
-    for (let i = 0; i < 10; i++) setTimeout(() => api.current?.drop((Math.random() - 0.5) * 1.1), i * 70);
+    for (let i = 0; i < 10; i++) setTimeout(() => drop(1.1), i * 70);
   };
 
   return (
@@ -67,7 +96,7 @@ export default function JarSection() {
               </button>
             ) : (
               <>
-                <button type="button" className="btn" onClick={() => api.current?.drop((Math.random() - 0.5) * 0.8)}>
+                <button type="button" className="btn" onClick={() => drop()}>
                   Drop ₹{EACH}
                 </button>
                 <button type="button" className="chip" onClick={pour}>
@@ -75,13 +104,41 @@ export default function JarSection() {
                 </button>
               </>
             )}
-            <button type="button" className="chip" onClick={() => api.current?.shake()}>
-              Shake the jar
-            </button>
+            {!mobile && (
+              <button type="button" className="chip" onClick={() => api.current?.shake()}>
+                Shake the jar
+              </button>
+            )}
           </div>
         </div>
       </div>
-      <div className="jar-view">{near && <JarScene api={api} onCount={setCount} active={active} />}</div>
+      <div className="jar-view">
+        {mobile && <FlatJar count={count} onDrop={() => drop()} />}
+        {mobile === false && near && <JarScene api={api} onCount={setCount} active={active} />}
+      </div>
     </section>
+  );
+}
+
+const ROW = 5;
+
+/** The jar without 3D, for phones: each coin falls in and settles on the pile. */
+function FlatJar({ count, onDrop }: { count: number; onDrop: () => void }) {
+  return (
+    <button type="button" className="mobile-jar" aria-label={`Drop ₹${EACH} in the jar`} onClick={onDrop}>
+      <span className="mobile-jar-glass">
+        {Array.from({ length: count }, (_, i) => {
+          const row = Math.floor(i / ROW);
+          // Fills each row out of order, with a little unevenness, so it looks poured.
+          const slot = (i * 2 + row) % ROW;
+          const x = slot * 18.4 + (row % 2 ? 6.4 : 0);
+          return (
+            <i key={i} style={{ left: `${x}%`, bottom: `${row * 6.6 + ((i * 7) % 3) * 0.6}%`, rotate: `${((i * 47) % 50) - 25}deg` }}>
+              ₹
+            </i>
+          );
+        })}
+      </span>
+    </button>
   );
 }

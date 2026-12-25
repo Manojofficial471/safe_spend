@@ -7,6 +7,7 @@ import { director, SCENE_SCREENS, THEMES } from '@/lib/director';
 import { itemFor } from '@/lib/item';
 import { money, smooth, workHours } from '@/lib/money';
 import { ICONS, type IconName } from '@/phone/icons';
+import LivePhone from './LivePhone';
 import { useOwl } from '@/three/owl-store';
 
 const StageScene = dynamic(() => import('@/three/StageScene'), { ssr: false });
@@ -20,7 +21,9 @@ export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => 
 );
 
 /** Shows the touch on the phone's own button too. */
-const pulse = (id: string) => import('@/phone/renderer').then(({ phone }) => phone().pulse(id));
+const pulse = (id: string) => {
+  if (!matchMedia('(max-width: 767px) and (prefers-reduced-motion: reduce)').matches) import('@/phone/renderer').then(({ phone }) => phone().pulse(id));
+};
 
 const hasWebGL = () => {
   try {
@@ -37,19 +40,27 @@ export default function Stage() {
   const [active, setActive] = useState(true);
   const [ready, setReady] = useState(false);
   const [webgl, setWebgl] = useState<boolean | null>(null);
+  const [mobile, setMobile] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setWebgl(hasWebGL());
+    const compact = matchMedia('(max-width: 767px) and (prefers-reduced-motion: reduce)');
+    const syncViewport = () => {
+      setMobile(compact.matches);
+      setWebgl(compact.matches ? null : hasWebGL());
+    };
+    syncViewport();
+    compact.addEventListener('change', syncViewport);
     // Kept up to date, so switching Reduce Motion off brings the coins back without a reload.
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
     const sync = () => void (director.reduced = calm.matches);
     sync();
     calm.addEventListener('change', sync);
-    return () => calm.removeEventListener('change', sync);
+    return () => { calm.removeEventListener('change', sync); compact.removeEventListener('change', syncViewport); };
   }, []);
 
   // Scroll → director.p, background colour, and how visible each scene's words are.
   useEffect(() => {
+    if (mobile !== false) return;
     const root = stage.current!;
     const scenes = [...root.querySelectorAll<HTMLElement>('.scene')];
     director.scenes = scenes;
@@ -101,7 +112,7 @@ export default function Stage() {
       cancelAnimationFrame(raf);
       io.disconnect();
     };
-  }, []);
+  }, [mobile]);
 
   // Let the owl introduce itself once.
   const onReady = useCallback(() => {
@@ -115,7 +126,7 @@ export default function Stage() {
         <div className="sun" aria-hidden="true" />
         {webgl && <StageScene source={stage} active={active} onReady={onReady} />}
         {webgl === false && <FlatPhone />}
-        <OwlBubble />
+        {!mobile && <OwlBubble />}
       </div>
       <div className="stage-front">
         <Hero />
@@ -184,6 +195,7 @@ function Hero() {
           today.
         </span>
       </h1>
+      <LivePhone screen="home" crop />
       <div className="hero-foot">
         <div>
           <p>KaasuWise turns the rest of your month into one number for today. Spend something and watch it move.</p>
@@ -335,6 +347,7 @@ function Scan() {
         <button type="button" className="btn" onClick={() => useDemo.getState().runScan()}>
           Pay for a tea
         </button>
+        <LivePhone screen="scan" />
       </div>
     </section>
   );
@@ -358,6 +371,7 @@ function TryIt() {
       <div className="words pin">
         <h2>Go on, use it</h2>
         <p className="try-hint">Drag to spin the phone. Shake it hard to log a spend, same as the real one.</p>
+        <p className="mobile-try-hint">Pick a screen, or tap around on the phone itself.</p>
         <ul className="modules">
           {MODULES.map((m) => (
             <li key={m.screen}>
@@ -375,6 +389,8 @@ function TryIt() {
             </li>
           ))}
         </ul>
+        <p className="mobile-module-description" aria-live="polite">{MODULES.find((m) => m.screen === screen)?.text}</p>
+        <LivePhone screen="home" replaces="scan" />
       </div>
     </section>
   );

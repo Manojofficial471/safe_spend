@@ -30,16 +30,18 @@ const P = (x: number, y: number, z: number, rx: number, ry: number, rz: number, 
 function choreography(vw: number, vh: number) {
   if (vw / vh < 0.95) {
     const s = Math.min(0.66, vw / 4.4);
+    // The hero's words take more of a short screen, so its phone and coin give them room.
+    const h = Math.min(1, innerHeight / 830);
     return {
       phone: [
-        P(0, -0.56, 0, 0.04, -0.26, 0.05, s),
+        P(0, -0.56 + (1 - h) * 1.3, 0, 0.04, -0.26, 0.05, s * h),
         P(-0.12, 1.06, 0, 0.04, -0.3, 0.03, s),
         P(-0.2, 1.06, 0, 0.04, 0.3, -0.02, s),
         P(-0.42, 1.06, 0, 0.04, 0.36, 0.02, s),
         P(-0.1, 1.12, 0, 0.08, -0.16, 0, s * 0.96),
       ],
       coin: [
-        P(0, -0.2, -2.4, 0, 0, 0, Math.min(1.75, vw * 0.54)),
+        P(0, -0.2, -2.4, 0, 0, 0, Math.min(1.75, vw * 0.54) * h),
         P(vw * 0.36, 1.7, 0.6, 0, -0.4, 0, 0.26),
         P(vw * 0.27, 1.5, -1.4, 0, Math.PI - 0.35, 0, 0.78),
         P(0.1, 0.6, 0.9, 0, 0.3, 0, 0.15),

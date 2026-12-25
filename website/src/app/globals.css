@@ -459,3 +459,83 @@ input[type='range']::-moz-range-thumb {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
+
+/* ─── Phones ─── */
+/* Words fly off sideways between scenes; without this they widen the page and push the nav off it. */
+html { overflow-x: clip; }
+.stage-front, .scene.knocked { overflow-x: clip; }
+@media (max-width: 767px) {
+  /* All eight screens at once, clear of the phone they change. */
+  .modules { grid-template-columns: repeat(4, 1fr); }
+  .modules li { display: grid; }
+  .modules button { grid-template-columns: 1fr; justify-items: center; align-content: start; gap: 0.3rem; min-height: 4.5rem; padding: 0.7rem 0.2rem 0.4rem; font-size: 0.8125rem; line-height: 1.15; text-align: center; }
+  .modules button:hover { padding-left: 0.2rem; }
+  .modules button:not([aria-pressed='true']):hover { background: var(--graphite-up); }
+  .modules svg { width: 22px; margin: 0; }
+}
+@media (max-width: 767px) and (max-aspect-ratio: 95/100) {
+  .scene.tall { padding-bottom: 1rem; }
+  /* The owl speaks to its left, where there is room, and below the headline. */
+  .owl-bubble { max-width: 40vw; border-radius: 1rem 1rem 0.2rem 1rem; transform-origin: 100% 100%; transform: translate(calc(-100% - 4.25rem), 3rem) scale(0); }
+  .owl-bubble.on { transform: translate(calc(-100% - 4.25rem), 3rem) scale(1); }
+  .scene .words.pin { top: 62svh; }
+}
+
+@media (max-width: 350px) {
+  .owl-bubble { max-width: 45vw; padding-inline: 0.7em; font-size: 0.9375rem; }
+}
+
+/* ─── Phones with Reduce Motion on: no 3D, the page just scrolls, with the live app shown flat ─── */
+.live-phone, .mobile-try-hint, .mobile-module-description { display: none; }
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .nav, .nav.solid.on-cloud { background: var(--graphite); color: var(--cloud); --owl: var(--cloud); --owl-gap: var(--graphite); --owl-ink: var(--graphite); --owl-tassel: var(--sun); }
+  .stage-back { display: none; }
+  .stage-front { margin: 0; pointer-events: auto; }
+
+  .scene, .scene:not(.hero), .scene.tall { min-height: 0; padding: 3.75rem var(--pad); display: block; }
+  /* Two sections of the same colour share one gap. */
+  .scene.on-cloud + .scene.on-cloud, .scene.on-graphite + .scene.on-graphite { padding-top: 0.5rem; }
+  .scene:not(.hero, .tall), .scene.tall { scroll-margin-top: 5rem; }
+  .scene.on-cloud { background: var(--cloud); }
+  .scene.on-graphite { background: var(--graphite); }
+  .scene > * { opacity: 1; }
+  .scene:not(.knocked) :is(.words, .hero-foot > div) > *, .hero h1 { translate: none; }
+  .scene .words { position: static; width: 100%; }
+  .scene[data-off] :is(a, button, input, label) { visibility: visible; pointer-events: auto; }
+  .words > p { margin-top: 0.9rem; }
+  .words > :is(.btn, .panel) { margin-top: 1.5rem; }
+  .chips { gap: 0.6rem; }
+
+  .live-phone { display: block; width: min(74vw, 17rem); aspect-ratio: 360 / 783; margin: 2rem auto 0; border: 0.5rem solid #050506; border-radius: 2.6rem; outline: 1.5px solid #4a4c53; background: #000; overflow: hidden; }
+  .live-phone canvas { display: block; width: 100%; height: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  /* The phone rises out of the section's bottom edge. */
+  .live-phone.crop { aspect-ratio: 360 / 500; border-bottom: 0; border-radius: 2.6rem 2.6rem 0 0; }
+
+  .scene.hero { display: flex; padding: 6.5rem var(--pad) 0; }
+  .hero h1 { font-size: clamp(2.6rem, 13vw, 4.5rem); }
+  .hero-foot { margin: 1.25rem 0 2.25rem; }
+  .hero .live-phone { order: 1; flex: none; margin-top: auto; }
+  .scene#try { scroll-margin-top: 5rem; }
+
+  .mobile-try-hint, .mobile-module-description { display: block; }
+  .mobile-module-description { min-height: 2.9em; }
+  .jar { min-height: 0; padding: 3.75rem var(--pad); }
+  .jar-view { height: auto; margin: 2rem 0 0; cursor: default; display: grid; place-items: center; }
+  .mobile-jar { width: 13rem; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .mobile-jar::before { content: ''; display: block; width: 74%; height: 1.1rem; margin: 0 auto; border: 3px solid #a9afa8; border-radius: 0.5rem; background: #fff; }
+  .mobile-jar-glass { display: block; position: relative; height: 14.5rem; border: 3px solid #a9afa8; border-radius: 2.4rem 2.4rem 1.9rem 1.9rem; background: linear-gradient(90deg, #dfe4de, #fff 22%, #fff 78%, #dfe4de); overflow: hidden; }
+  .mobile-jar i { position: absolute; display: grid; place-items: center; width: 20%; aspect-ratio: 1; border: 2px solid #b97f22; border-radius: 50%; background: var(--gold); color: var(--gold-shade); font-size: 1rem; font-style: normal; font-weight: 800; line-height: 1; animation: coin-in 0.5s cubic-bezier(0.5, 0, 0.8, 0.6); }
+  @keyframes coin-in { from { transform: translateY(-14rem); } 78% { transform: none; } 88% { transform: translateY(-0.45rem); } }
+
+  .private { min-height: 0; padding: 3.75rem var(--pad) 2.5rem; }
+  .jar, .private { scroll-margin-top: 1.5rem; }
+  .sunset-ring, .owl-tassel, .heart { animation: none; }
+}
+/* A tap leaves :hover on; don't let a chip stay lit after it. */
+@media (hover: none) {
+  .chip:not(.plain):hover { background: var(--up); border-color: var(--line); color: inherit; }
+  .chip:not(.plain):active { background: var(--sun); border-color: var(--sun); color: var(--graphite); }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .mobile-jar i { animation: none; }
+}

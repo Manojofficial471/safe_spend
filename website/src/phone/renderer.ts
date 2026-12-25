@@ -14,6 +14,8 @@ export class PhoneRenderer {
   private p: Painter;
   private ripples: { x: number; y: number; at: number }[] = [];
   private lastDraw = 0;
+  /** Goes up with every redraw, so each view of the phone knows when to copy it. */
+  frame = 0;
 
   constructor(
     readonly scale: number,
@@ -56,6 +58,7 @@ export class PhoneRenderer {
     const gap = busy ? 0 : still ? 400 : 32;
     if (now - this.lastDraw < gap) return false;
     this.lastDraw = now;
+    this.frame++;
 
     const { p } = this;
     const c = p.ctx;
